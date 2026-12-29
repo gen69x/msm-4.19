@@ -28,4 +28,9 @@ config MACH_XIAOMI_ONCLITE
 	depends on ARCH_MSM8953
 	select MACH_FAMILY_XIAOMI_QRD_MSM8953
 K_EOF
+# No cpuss_dump node exists in this tree; drop the debug-only CPU TLB dump block.
+sed -i '/^&cpuss_dump {/,/^};/d' $D/sdm632-cpu.dtsi
+# Labels missing from this tree's msm8953.dtsi: mincpubw and the APSS0 CoreSight funnel.
+sed -i '/mincpubw-cpufreq {/,/};/d' $D/sdm632.dtsi
+sed -i '/#include "sdm632-coresight.dtsi"/d' $D/sdm632.dtsi
 echo "port applied"
