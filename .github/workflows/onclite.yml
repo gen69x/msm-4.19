@@ -1,0 +1,80 @@
+name: onclite kernel
+on:
+  push:
+    branches: [onclite-bringup]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 350
+    defaults:
+      run:
+        shell: bash
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-${{ github.run_id }}
+          restore-keys: ccache-
+      - name: Dependencies and toolchain
+        run: |
+          set -eo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bc bison flex libssl-dev libelf-dev ccache zip python3 device-tree-compiler gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi
+          git clone -q --depth 1 https://github.com/kdrag0n/proton-clang "$HOME/clang"
+      - name: Port and build
+        run: |
+          set -eo pipefail
+          mkdir -p artifacts
+          {
+            bash onclite/port.sh
+            export PATH="$HOME/clang/bin:$PATH"
+            M=(O=out ARCH=arm64 CC="ccache clang" CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi-)
+            mkdir -p out
+            KCONFIG_CONFIG=out/.config scripts/kconfig/merge_config.sh -m arch/arm64/configs/vendor/msm8953-perf_defconfig arch/arm64/configs/vendor/mi8953.config onclite/onclite.config
+            make "${M[@]}" olddefconfig
+            grep -q '^CONFIG_MACH_XIAOMI_ONCLITE=y' out/.config
+            make "${M[@]}" dtbs -j"$(nproc)"
+            make "${M[@]}" Image.gz -j"$(nproc)"
+          } 2>&1 | tee artifacts/build.log
+      - name: Package and compatible report
+        run: |
+          set -eo pipefail
+          B=out/arch/arm64/boot
+          DTB=$(find $B/dts -name onclite.dtb | head -1)
+          test -n "$DTB"
+          cp $B/Image.gz out/.config "$DTB" artifacts/
+          cat $B/Image.gz "$DTB" > artifacts/Image.gz-dtb
+          strings out/vmlinux | sort -u > /tmp/vm.txt
+          dtc -q -I dtb -O dts "$DTB" | grep -E '^\s*compatible = ' | grep -oE '"[^;]*"' | sed 's/\\0/\n/g; s/", "/\n/g; s/"//g' | sort -u > /tmp/compat.txt
+          comm -23 /tmp/compat.txt /tmp/vm.txt > artifacts/unmatched-compatibles.txt || true
+          git clone -q --depth 1 https://github.com/osm0sis/AnyKernel3 ak3
+          rm -rf ak3/.git
+          cat > ak3/anykernel.sh <<'AK'
+          properties() { '
+          kernel.string=onclite 4.19 bringup - UNTESTED, may not boot
+          do.devicecheck=1
+          do.cleanup=1
+          device.name1=onclite
+          device.name2=onc
+          '; }
+          block=/dev/block/bootdevice/by-name/boot
+          is_slot_device=0
+          ramdisk_compression=auto
+          . tools/ak3-core.sh
+          split_boot
+          flash_boot
+          AK
+          cp artifacts/Image.gz-dtb ak3/
+          (cd ak3 && zip -qr9 ../artifacts/AnyKernel3-onclite-UNTESTED.zip .)
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: onclite-build
+          path: artifacts/
+          include-hidden-files: true

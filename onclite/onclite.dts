@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Initial onclite port: CAF 4.19 SDM632 + PMI632 QRD, plus Xiaomi panels from hadad 4.9.
+/dts-v1/;
+
+#include "sdm632.dtsi"
+#include "sdm450-pmi632.dtsi"
+#include "sdm632-qrd.dtsi"
+
+/ {
+	model = "Xiaomi Redmi 7 (onclite)";
+	compatible = "xiaomi,onclite", "qcom,sdm632-qrd", "qcom,sdm632", "qcom,qrd";
+	/* board-id/pmic-id NOT verified against a real device */
+	qcom,board-id = <0xb 1>, <0xb 3>;
+	qcom,pmic-id = <0x010016 0x25 0x0 0x0>;
+};
+
+#include "onclite-panels/dsi-panel-boe-hx8394f-720p-video.dtsi"
+#include "onclite-panels/dsi-panel-shenchao-ili9881-720p-video.dtsi"
+#include "onclite-panels/dsi-panel-truly-otm1901a-720p-video.dtsi"
+/* TODO: panel selection/timings, touch (goodix gt1x, focaltech), fpc1020/goodix FP,
+ * camera, audio PA, battery profiles. */
